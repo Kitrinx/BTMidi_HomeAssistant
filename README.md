@@ -116,7 +116,9 @@ dark 256×256 PNGs into both packages with:
 .agents/venv/bin/python .agents/tools/render_brand.py
 ```
 
-The dark variant brightens the floating symbols and outer border for dark backgrounds.
+The original illustration follows the [N20 Standard's physical design](https://murobox.com/en/product/muro-box-20-note/):
+maple case, curved clear cover, brass mechanism, and silver nameplate. The dark variant
+brightens the glass edges so the transparent cover remains visible on dark backgrounds.
 
 ## Development
 

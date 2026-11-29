@@ -11,9 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 svg = (ROOT / "resources/icon.svg").read_text()
 variants = {
     "": svg,
-    "dark_": svg.replace("#167D91", "#77D2DF").replace(
-        'stroke="#263F48"', 'stroke="#D4E5E8"'
-    ),
+    "dark_": svg.replace("#718D94", "#B1D8DF").replace("#C9E0E5", "#E5F7FA"),
 }
 for prefix, source in variants.items():
     png = svg_to_bytes(svg_string=source, width=256, height=256, skip_system_fonts=True)
