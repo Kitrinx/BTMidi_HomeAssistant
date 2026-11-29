@@ -5,7 +5,7 @@ to a Muro Box N-20 music box.
 
 This repository is structured for two use cases:
 
-- `src/` contains the development source and tests.
+- `src/` contains the development source; `tests/` contains the tests.
 - `custom_components/murobox_midi/` contains the HACS-ready distribution copy.
 
 ## Features
@@ -54,9 +54,49 @@ Notes use `NOTE/DURATION_MS@VELOCITY`:
 - `R/100` for a rest
 
 Preset Home Assistant scripts for six longer notification chimes are included in
-[resources/home_assistant_scripts.yaml](C:/Users/Kitrinx/workspace/kitrinx/btmidi_homeassistant/resources/home_assistant_scripts.yaml).
+[resources/](resources/) as `murobox_chime1_script.yaml` through
+`murobox_chime6_script.yaml`.
 Copy those entries into your Home Assistant `scripts.yaml`, then call
 `script.murobox_chime1` through `script.murobox_chime6` from automations.
+
+## Troubleshooting Bluetooth
+
+Enable debug logging from the integration's menu in **Settings → Devices & Services**,
+or add these logger settings to `configuration.yaml`:
+
+```yaml
+logger:
+  logs:
+    custom_components.murobox_midi: debug
+    bleak_retry_connector: debug
+    bleak: debug
+```
+
+Logs include connection results, the last connectable advertisement's scanner/source
+and RSSI when available, MIDI writes, disconnect requests/reasons, and idle timer
+start/cancel events. The advertisement source is a diagnostic hint, not proof of
+which adapter ultimately handled a connection. The retry connector logs its individual
+connection attempts. Unexpected disconnect callbacks have no backend reason code.
+
+Missing Bluetooth devices and exhausted connection retries produce warnings even
+without debug logging. Playback errors propagate to the calling automation. Setup
+still registers an absent device, so a later chime can retry discovery without reloading.
+If the device stops advertising, software retries cannot make it reappear; check its
+power/firmware and the Bluetooth adapter or proxy. These logs help distinguish that
+case from a failed connection or write.
+
+A failed first write triggers one reconnect and sequence retry. Later write failures
+are not replayed, to avoid repeating a partly played chime. Cleanup is attempted on
+success, failure, and cancellation; failures force a best-effort disconnect. Successful
+playback keeps the selected immediate, delayed, or never-disconnect behavior. For
+delayed mode, each chime restarts the configured idle timeout (including 30 seconds).
+A lost Bluetooth link can prevent cleanup from reaching the box; physical silence
+cannot be guaranteed by software alone.
+
+Raw hex is split into complete MIDI messages, each with its own BLE timestamp.
+Running status is expanded. Incomplete messages are rejected. Valid hex wins ambiguous
+inputs such as `F8` (MIDI clock); use `F8/250` for the note or `0xF8` to force hex.
+SysEx must fit one BLE write; long SysEx transfer is not supported.
 
 ## Integration Icon
 
@@ -68,12 +108,31 @@ and distributed for HACS from:
 
 - `custom_components/murobox_midi/brand/`
 
-Keep those files in sync by running `.\build\sync_hacs_package.ps1` after icon
-changes.
+The editable source is [resources/icon.svg](resources/icon.svg). Render the light and
+dark 256×256 PNGs into both packages with:
+
+```sh
+.agents/venv/bin/python -m pip install resvg-py==0.5.0
+.agents/venv/bin/python .agents/tools/render_brand.py
+```
+
+The dark variant brightens the floating symbols and outer border for dark backgrounds.
 
 ## Development
 
-Bootstrap the local test environment:
+The full suite uses Home Assistant 2026.11.3 and requires Python 3.14+.
+On Linux or macOS:
+
+```sh
+python3.14 -m venv .agents/venv
+.agents/venv/bin/python -m pip install -r build/requirements-dev.txt
+.agents/venv/bin/python -m pytest -c build/pytest.ini
+```
+
+Bluetooth clients and HA boundaries are mocked; tests do not contact hardware.
+The suite also checks that the development and HACS packages are identical.
+
+The existing PowerShell helpers install dependencies into `libraries/test_support`:
 
 ```powershell
 .\build\bootstrap_tests.ps1
