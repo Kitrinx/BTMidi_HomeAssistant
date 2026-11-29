@@ -101,14 +101,11 @@ class MuroBoxMidiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(config_entry):
         """Return the options flow handler."""
-        return MuroBoxMidiOptionsFlow(config_entry)
+        return MuroBoxMidiOptionsFlow()
 
 
 class MuroBoxMidiOptionsFlow(config_entries.OptionsFlow):
     """Handle integration options."""
-
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self._config_entry = config_entry
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
         """Manage post-setup options."""
@@ -123,12 +120,12 @@ class MuroBoxMidiOptionsFlow(config_entries.OptionsFlow):
                 },
             )
 
-        current_mode = self._config_entry.options.get(
+        current_mode = self.config_entry.options.get(
             CONF_DISCONNECT_MODE,
             DEFAULT_DISCONNECT_MODE,
         )
         current_idle_seconds = int(
-            self._config_entry.options.get(
+            self.config_entry.options.get(
                 CONF_IDLE_DISCONNECT_SECONDS,
                 DEFAULT_IDLE_DISCONNECT_SECONDS,
             )

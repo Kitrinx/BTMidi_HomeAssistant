@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 from .const import (
@@ -23,13 +24,13 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant, ServiceCall
 
-    from .device import MuroBoxClient
+    from .device import MuroBoxClient, MuroBoxRuntime
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Set up the integration component."""
-    hass.data.setdefault(DOMAIN, {})
-
     if not hass.services.has_service(DOMAIN, SERVICE_PLAY_CHIME):
         hass.services.async_register(
             DOMAIN,
@@ -41,14 +42,23 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry[MuroBoxRuntime]
+) -> bool:
     """Set up a config entry."""
+    from homeassistant.components import bluetooth
     from homeassistant.const import CONF_NAME
     from homeassistant.helpers import device_registry as dr
 
     from .device import MuroBoxClient, MuroBoxRuntime
 
     address = entry.data[CONF_ADDRESS]
+    if bluetooth.async_ble_device_from_address(hass, address, connectable=True) is None:
+        _LOGGER.warning(
+            "Muro Box %s is not currently available through Home Assistant Bluetooth; "
+            "playback will retry discovery when requested",
+            address,
+        )
     name = entry.data.get(CONF_NAME, DEFAULT_NAME)
     disconnect_mode = entry.options.get(CONF_DISCONNECT_MODE, DEFAULT_DISCONNECT_MODE)
     idle_disconnect_seconds = int(
@@ -69,7 +79,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             idle_disconnect_seconds=idle_disconnect_seconds,
         ),
     )
-    hass.data[DOMAIN][entry.entry_id] = runtime
+    entry.runtime_data = runtime
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     device_registry = dr.async_get(hass)
@@ -86,14 +96,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(
+    hass: HomeAssistant, entry: ConfigEntry[MuroBoxRuntime]
+) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, _platforms())
     if not unload_ok:
         return False
 
-    runtime = hass.data[DOMAIN].pop(entry.entry_id)
-    await runtime.client.async_disconnect()
+    await entry.runtime_data.client.async_disconnect(reason="entry unload")
     return True
 
 
@@ -113,11 +124,16 @@ def _resolve_target_clients(
     call: ServiceCall,
 ) -> list[MuroBoxClient]:
     """Find the runtime clients targeted by a service call."""
+    from homeassistant.config_entries import ConfigEntryState
     from homeassistant.const import ATTR_DEVICE_ID
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
 
-    runtimes = hass.data.get(DOMAIN, {})
+    runtimes = {
+        entry.entry_id: entry.runtime_data
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+    }
     if not runtimes:
         raise HomeAssistantError("No Muro Box devices are configured")
 

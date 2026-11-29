@@ -47,7 +47,9 @@ def parse_midi_spec(
     - `C4/180@96`
     - `R/120` or `REST/120` for a silent delay
 
-    Tokens can be separated by spaces or commas.
+    Tokens can be separated by spaces or commas. Valid raw MIDI takes precedence
+    over notes (F8 is clock); invalid raw falls back to notes (C4 is a note).
+    Use 0x prefixes to force hex or a duration suffix to force notes.
     """
     tokens = [token for token in TOKEN_SPLIT_RE.split(spec.strip()) if token]
     if not tokens:
@@ -61,7 +63,12 @@ def parse_midi_spec(
         raise ValueError("Default velocity must be between 0 and 127")
 
     if all(HEX_TOKEN_RE.fullmatch(token) for token in tokens):
-        return [TimedMidiMessage(bytes(_parse_hex_token(token) for token in tokens))]
+        raw = bytes(_parse_hex_token(token) for token in tokens)
+        try:
+            return [TimedMidiMessage(message) for message in split_midi_messages(raw)]
+        except ValueError:
+            if not all(NOTE_TOKEN_RE.fullmatch(token) for token in tokens):
+                raise
 
     messages: list[TimedMidiMessage] = []
     status_note_on = 0x90 | channel
@@ -97,6 +104,73 @@ def parse_midi_spec(
         )
         messages.append(TimedMidiMessage(bytes((status_note_off, note_number, 0))))
 
+    return messages
+
+
+def split_midi_messages(data: bytes) -> list[bytes]:
+    """Validate a MIDI stream and expand running status into complete messages."""
+    messages: list[bytes] = []
+    pending = bytearray()
+    running_status: int | None = None
+    remaining = 0
+    in_sysex = False
+
+    for value in data:
+        if value in (0xF4, 0xF5, 0xF9, 0xFD):
+            raise ValueError(f"Undefined MIDI status: {value:02X}")
+        if value >= 0xF8:
+            # Realtime events interrupt messages without changing their parser state.
+            messages.append(bytes((value,)))
+            continue
+
+        if in_sysex:
+            if value == 0xF7:
+                pending.append(value)
+                messages.append(bytes(pending))
+                pending.clear()
+                in_sysex = False
+            elif value & 0x80:
+                raise ValueError("SysEx must end with F7 before another MIDI status")
+            else:
+                pending.append(value)
+            continue
+
+        if value & 0x80:
+            if remaining:
+                raise ValueError("Incomplete MIDI message before another status")
+            if value < 0xF0:
+                running_status = value
+                remaining = 1 if value & 0xF0 in (0xC0, 0xD0) else 2
+            else:
+                running_status = None
+                if value == 0xF0:
+                    pending.append(value)
+                    in_sysex = True
+                    continue
+                if value == 0xF6:
+                    messages.append(bytes((value,)))
+                    continue
+                if value == 0xF7:
+                    raise ValueError("Unexpected SysEx end F7")
+                remaining = 2 if value == 0xF2 else 1
+            pending.append(value)
+            continue
+
+        if not remaining:
+            if running_status is None:
+                raise ValueError("MIDI data byte requires a status")
+            pending.append(running_status)
+            remaining = 1 if running_status & 0xF0 in (0xC0, 0xD0) else 2
+        pending.append(value)
+        remaining -= 1
+        if not remaining:
+            messages.append(bytes(pending))
+            pending.clear()
+
+    if in_sysex:
+        raise ValueError("Unterminated SysEx message; expected F7")
+    if remaining:
+        raise ValueError("Incomplete MIDI message at end of input")
     return messages
 
 

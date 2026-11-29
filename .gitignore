@@ -9,3 +9,7 @@ libraries/test_support/
 .venv/
 venv/
 env/
+
+.agents/venv/
+.agents/tmp/
+.agents/artifacts/
